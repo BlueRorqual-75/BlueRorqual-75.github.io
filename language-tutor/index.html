@@ -662,6 +662,22 @@ function addFeedback(kind, sim, spoken, chosenIdx){
   scrollBottom();
 }
 
+function seededOrder(seedStr, n){
+  var h = 2166136261, i;
+  for(i = 0; i < seedStr.length; i++){
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  var arr = [];
+  for(i = 0; i < n; i++) arr.push(i);
+  for(i = n - 1; i > 0; i--){
+    h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+    var r = h % (i + 1);
+    var t = arr[i]; arr[i] = arr[r]; arr[r] = t;
+  }
+  return arr;
+}
+
 function renderComposer(){
   var box = $("composer");
   box.innerHTML = "";
@@ -687,7 +703,9 @@ function renderComposer(){
   var opts = document.createElement("div");
   opts.className = "opts" + (state.hints ? " hints" : "");
   opts.id = "opts";
-  turn.opts.forEach(function(o, i){
+  var order = seededOrder(state.lang + ":" + curScenario().id + ":" + state.turn, turn.opts.length);
+  order.forEach(function(i){
+    var o = turn.opts[i];
     var b = document.createElement("button");
     b.type = "button";
     b.className = "opt";
