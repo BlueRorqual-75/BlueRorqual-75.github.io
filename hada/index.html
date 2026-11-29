@@ -206,7 +206,15 @@
     line-height:1.3;word-break:keep-all;overflow-wrap:anywhere;
   }
   .loc-row-prog{margin-top:4px}
-  .loc-ago{flex:0 0 auto;font-size:10.5px;font-weight:700;color:#9AA9A3;font-variant-numeric:tabular-nums}
+  .loc-ago{flex:0 0 auto;font-size:10.5px;font-weight:700;color:#9AA9A3;font-variant-numeric:tabular-nums;white-space:nowrap}
+  /* 하다 열기를 누른 뒤 지난 시간(오늘 클릭 기록) 배지 */
+  .loc-ago.is-click{
+    display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;
+    background:var(--mint-soft);border:1px solid var(--mint-line);color:var(--mint-deep);font-weight:800;
+  }
+  .loc-ago.is-click::before{
+    content:"";flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--mint);
+  }
   .zone-badge{
     flex:0 0 auto;background:var(--mint-soft);color:var(--mint-deep);
     border:1px solid var(--mint-line);border-radius:999px;padding:2px 9px;
@@ -443,7 +451,7 @@
   </nav>
   <div class="wrap">
     <div id="locList" class="loc-list"></div>
-    <p class="foot-note">점검 기록은 이 기기 브라우저에만 저장돼요.<br>백업/복원으로 다른 기기로 옮길 수 있어요.</p>
+    <p class="foot-note">점검 기록은 이 기기 브라우저에만 저장돼요.<br>백업/복원으로 다른 기기로 옮길 수 있어요.<br>초록 시간은 <b>하다 열기</b>를 누른 뒤 지난 시간이에요.</p>
   </div>
 </section>
 
@@ -475,6 +483,7 @@
         <span class="tag mint">매일마다</span>
         <span class="tag">목표 <span id="dTargetTag">4</span>회</span>
         <span class="tag">오늘 <span id="dTodayTag">0</span>회</span>
+        <span id="dClickAgo" class="tag mint click-tag" hidden></span>
       </div>
     </div>
 
@@ -639,6 +648,10 @@
     : 'https://hada-sync.kjsje4974.workers.dev/sync';
   var SYNC_KEY = STORAGE_KEY + '-sync-v1';
   var SYNC_MIN_GAP = 20000; /* 자동 동기화 최소 간격(ms) */
+
+  /* 하다 열기를 누른 시각(오늘 날짜 기준) — 카드에 '몇 분 전'으로 표시한다.
+     점검 기록(state)과 섞이지 않도록 별도 키에 둔다(백업/복원·기존 기록 호환 유지). */
+  var CLICK_KEY = STORAGE_KEY + '-clicks-v1';
 
   /* 기본 위치: 새 기본 위치가 추가돼도 기존 기록을 덮어쓰지 않고
      겹치지 않는 항목만 자동으로 병합된다. 사용자가 지운 기본 위치는
@@ -940,6 +953,9 @@
   var syncBusy = false;
   var syncLastAt = 0;
   var syncUiState = 'idle';
+
+  /* 하다 열기 클릭 기록 저장소: { date: 'YYYY-MM-DD', at: { [locId]: ts } } */
+  var clickStore = { date: '', at: {} };
 
   /* ---------------- helpers ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -1309,6 +1325,8 @@
     return loc.checks[loc.checks.length - 1].ts;
   }
 
+  /* 경과 시간: 1분 미만 '방금', 1분~59분은 분 단위, 1시간부터는 시간만 표시한다.
+     (예: 5분 전 / 59분 전 / 1시간 전 / 2시간 전) */
   function agoShort(ts) {
     if (!ts) { return ''; }
     var diff = Date.now() - ts;
@@ -1316,9 +1334,100 @@
     var mins = Math.floor(diff / 60000);
     if (mins < 1) { return '방금'; }
     if (mins < 60) { return mins + '분 전'; }
-    var h = Math.floor(mins / 60);
-    if (h < 24) { return h + '시간 전'; }
-    return Math.floor(h / 24) + '일 전';
+    return Math.floor(mins / 60) + '시간 전';
+  }
+
+  /* ---------------- 하다 열기 클릭 기록 (오늘 기준) ---------------- */
+  function loadClickStore() {
+    var out = { date: '', at: {} };
+    try {
+      var raw = localStorage.getItem(CLICK_KEY);
+      if (!raw) { return out; }
+      var j = JSON.parse(raw);
+      if (!j || typeof j !== 'object') { return out; }
+      out.date = typeof j.date === 'string' ? j.date : '';
+      if (j.at && typeof j.at === 'object') {
+        Object.keys(j.at).forEach(function (k) {
+          var v = j.at[k];
+          if (typeof v === 'number' && isFinite(v) && v > 0) { out.at[k] = v; }
+        });
+      }
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+
+  function saveClickStore() {
+    try { localStorage.setItem(CLICK_KEY, JSON.stringify(clickStore)); } catch (e) { /* ignore */ }
+  }
+
+  /* 오늘 클릭한 기록만 유효하다. 날짜가 바뀌면 이전 날짜 기록은 표시하지 않는다. */
+  function clickAtFor(locId) {
+    if (!clickStore || clickStore.date !== todayKey()) { return null; }
+    var ts = clickStore.at[locId];
+    return (typeof ts === 'number' && ts > 0) ? ts : null;
+  }
+
+  function recordClick(locId) {
+    if (!locId) { return null; }
+    var today = todayKey();
+    if (!clickStore || clickStore.date !== today) { clickStore = { date: today, at: {} }; }
+    var ts = Date.now();
+    clickStore.at[locId] = ts;
+    saveClickStore();
+    return ts;
+  }
+
+  /* 경과 시간 글자를 요소에 심고(data-ago-ts), 15초마다 가볍게 다시 쓴다. */
+  function setAgoText(el, ts, prefix, suffix) {
+    el.setAttribute('data-ago-ts', String(ts));
+    el.setAttribute('data-ago-pre', prefix || '');
+    el.setAttribute('data-ago-suf', suffix || '');
+    el.textContent = (prefix || '') + agoShort(ts) + (suffix || '');
+  }
+
+  /* 15초 간격으로 돌려 'N분 전'이 실제 1분마다 제때 바뀌게 한다(화면 전체를 다시 그리지 않음). */
+  function refreshAgoTexts() {
+    var nodes = document.querySelectorAll('[data-ago-ts]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var ts = Number(el.getAttribute('data-ago-ts'));
+      if (!ts) { continue; }
+      var next = (el.getAttribute('data-ago-pre') || '') + agoShort(ts) + (el.getAttribute('data-ago-suf') || '');
+      if (el.textContent !== next) { el.textContent = next; }
+    }
+  }
+
+  /* 상세 화면의 '하다 열기 HH:MM · N분 전' 표시 */
+  function renderClickTag(ts) {
+    var el = $('dClickAgo');
+    if (!el) { return; }
+    if (!ts) {
+      el.hidden = true;
+      el.removeAttribute('data-ago-ts');
+      el.textContent = '';
+      return;
+    }
+    el.hidden = false;
+    setAgoText(el, ts, '하다 열기 ' + fmtClock(ts) + ' · ', '');
+  }
+
+  /* 하다 열기를 누르면 그 카드에 바로 '방금'을 붙인다(새 탭이 열려도 목록은 그대로 둔다). */
+  function updateCardClickAgo(locId, ts) {
+    if (!locId || !ts) { return; }
+    var card = null;
+    try { card = document.querySelector('.loc-card[data-id="' + locId + '"]'); } catch (e) { card = null; }
+    if (!card) { return; }
+    var row = card.querySelector('.loc-row-prog');
+    if (!row) { return; }
+    var el = row.querySelector('.loc-ago');
+    if (!el) {
+      el = document.createElement('span');
+      row.appendChild(el);
+    }
+    el.className = 'loc-ago is-click';
+    el.title = '하다 열기를 누른 뒤 지난 시간';
+    el.setAttribute('aria-label', '하다 열기 ' + fmtClock(ts) + ' 클릭');
+    setAgoText(el, ts, '', '');
   }
 
   function elapsedText(ts) {
@@ -1587,11 +1696,19 @@
     num.className = 'bar-num' + (st ? ' ' + st : '');
     num.textContent = count + '/' + tgt + ' · ' + pct + '%';
     row2.appendChild(num);
-    var ago = agoShort(lastCheck(loc));
-    if (ago) {
+    /* 오늘 하다 열기를 누른 기록이 있으면 그 뒤 지난 시간을, 없으면 마지막 직접 점검 시간을 보여 준다. */
+    var clickTs = clickAtFor(loc.id);
+    var agoTs = clickTs || lastCheck(loc);
+    if (agoTs) {
       var ag = document.createElement('span');
-      ag.className = 'loc-ago';
-      ag.textContent = ago;
+      if (clickTs) {
+        ag.className = 'loc-ago is-click';
+        ag.title = '하다 열기를 누른 뒤 지난 시간';
+        ag.setAttribute('aria-label', '하다 열기 ' + fmtClock(agoTs) + ' 클릭');
+      } else {
+        ag.className = 'loc-ago';
+      }
+      setAgoText(ag, agoTs, '', '');
       row2.appendChild(ag);
     }
     main.appendChild(row2);
@@ -1783,6 +1900,7 @@
     $('dChecklistTitle').textContent = loc.checklistTitle;
     $('dTargetTag').textContent = String(tgt);
     $('dTodayTag').textContent = String(countOn(loc, todayKey()));
+    renderClickTag(clickAtFor(loc.id));
 
     var dayChecks = checksOn(loc, key).slice().sort(function (a, b) { return b.ts - a.ts; });
     var pct = tgt > 0 ? Math.round((n / tgt) * 100) : 0;
@@ -1942,6 +2060,10 @@
     syncData = { date: '', at: 0, values: {} };
     saveSyncStore();
     syncLastAt = 0;
+
+    /* 어제 하다 열기 클릭 기록도 버린다(카드의 '몇 분 전' 표시가 사라진다). */
+    clickStore = { date: '', at: {} };
+    saveClickStore();
 
     var onDetail = !$('detailView').hidden;
     if (onDetail && ui.date === prevDay) {
@@ -2339,9 +2461,10 @@
       var card = t && t.closest ? t.closest('.loc-card') : null;
       if (!card) { return; }
       var id = card.getAttribute('data-id');
-      var act = t.getAttribute ? t.getAttribute('data-act') : null;
-      if (act === 'open') {
-        /* 하다 열기: 새 탭만 연다. 횟수는 HADA에서 하고 돌아오면 자동으로 맞춰진다. */
+      var openEl = (t && t.closest) ? t.closest('[data-act="open"]') : null;
+      if (openEl) {
+        /* 하다 열기: 누른 시각만 이 기기에 남기고 새 탭만 연다. 횟수는 HADA에서 읽어 온다. */
+        updateCardClickAgo(id, recordClick(id));
         return;
       }
       goDetail(id, null);
@@ -2358,7 +2481,12 @@
     });
 
     $('dBack').addEventListener('click', function () { location.hash = '#/'; });
-    /* 상세의 하다 원본 열기: 새 탭만 연다. 돌아오면 자동 동기화된다. */
+    /* 상세의 하다 원본 열기: 누른 시각을 오늘 기록으로 남기고 새 탭만 연다. */
+    $('dOpenLink').addEventListener('click', function () {
+      var loc = currentLoc();
+      if (!loc) { return; }
+      renderClickTag(recordClick(loc.id));
+    });
     $('dSync').addEventListener('click', function () { syncNow({ force: true }); });
     $('dEdit').addEventListener('click', function () {
       if (ui.currentId) { openEditor(ui.currentId); }
@@ -2460,17 +2588,24 @@
 
     /* 앱을 켜 둔 채 자정을 넘기거나 백그라운드에서 다음 날 돌아올 때 */
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { checkDayRollover(); syncNow(); }
+      if (!document.hidden) { checkDayRollover(); refreshAgoTexts(); syncNow(); }
     });
-    window.addEventListener('focus', function () { checkDayRollover(); syncNow(); });
-    window.addEventListener('pageshow', function () { checkDayRollover(); syncNow(); });
+    window.addEventListener('focus', function () { checkDayRollover(); refreshAgoTexts(); syncNow(); });
+    window.addEventListener('pageshow', function () { checkDayRollover(); refreshAgoTexts(); syncNow(); });
     setInterval(function () { checkDayRollover(); }, 30000);
+    /* 경과 시간은 15초마다 다시 계산해 '1분 전' 단위가 늦지 않게 바뀐다. */
+    setInterval(refreshAgoTexts, 15000);
     scheduleMidnightCheck();
 
     /* ↻ 동기화: 누를 때마다 바로 새로 불러온다(간격 무시) */
     $('syncBtn').addEventListener('click', function () { syncNow({ force: true }); });
 
     window.addEventListener('storage', function (ev) {
+      if (ev.key === CLICK_KEY) {
+        clickStore = loadClickStore();
+        if (!$('detailView').hidden) { renderClickTag(clickAtFor(ui.currentId)); } else { renderHome(true); }
+        return;
+      }
       if (ev.key !== STORAGE_KEY) { return; }
       try {
         state = normalizeState(JSON.parse(ev.newValue));
@@ -2483,6 +2618,7 @@
   /* ---------------- boot ---------------- */
   state = load();
   syncData = loadSyncStore();
+  clickStore = loadClickStore();
   if (syncData.at) { syncLastAt = syncData.at; }
   bind();
   if (!location.hash || location.hash === '#' || location.hash === '#/') {
