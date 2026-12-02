@@ -448,6 +448,15 @@ function itemKind(item) {
   return item && item.meta && item.meta.kind === 'video' ? 'video' : 'image';
 }
 
+/* 내용 지문(SHA-256 hex). 같은 사진·동영상이 두 번 저장되는 것을 막는 기준값. */
+async function sha256Hex(bytes) {
+  const buf = await crypto.subtle.digest('SHA-256', bytes);
+  const a = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < a.length; i++) s += a[i].toString(16).padStart(2, '0');
+  return s;
+}
+
 const B64 = {
   enc(bytes) {
     const a = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -800,6 +809,40 @@ async function loadItems() {
   }
   out.sort((a, b) => b.createdAt - a.createdAt);
   state.items = out;
+}
+
+/* 항목의 내용 해시. 해시 없이 저장된 예전 항목은 원본을 한 번 복호화해 계산하고,
+   그 값을 메모리와 암호화 메타에 함께 남겨 다음부터는 다시 계산하지 않는다. */
+async function itemHash(item) {
+  if (!item || !item.meta) return null;
+  if (item.meta.hash) return item.meta.hash;
+  try {
+    const b = await idbGet('blobs', item.id);
+    if (!b) return null;
+    const plain = await decBytes(state.key, b.iv, b.data);   // 저장된 것은 암호문 → 복호화한 원본으로 계산
+    const h = await sha256Hex(plain);
+    item.meta.hash = h;
+    try { await updateItemMeta(item.id, (m) => { m.hash = h; }); } catch (e) {}
+    return h;
+  } catch (e) { return null; }
+}
+
+/* 같은 내용이 이미 금고에 있는지 확인한다.
+   이번 선택 안에서 이미 본 해시(seen) → 금고 항목 순서. 크기가 다르면 같은 파일일 수 없어 건너뛴다. */
+async function findDuplicateItem(hash, size, seen) {
+  if (!hash) return false;
+  if (seen && seen.has(hash)) return true;
+  for (const it of state.items) {
+    if (!it || !it.meta) continue;
+    let h = it.meta.hash;
+    if (!h) {
+      if (typeof size === 'number' && it.meta.size !== size) continue;
+      h = await itemHash(it);
+      if (!h) continue;
+    }
+    if (h === hash) return true;
+  }
+  return false;
 }
 
 /* ───────────── 필터/렌더 ───────────── */
@@ -1248,14 +1291,25 @@ function showProgress(i, n, name) {
 }
 function hideProgress() { $('#progress').classList.add('hidden'); }
 
-async function addFiles(files, folderId) {
+/* 업로드는 한 번에 하나만 한다. 같은 선택이 두 번 들어와도 두 번째는 첫 번째가 끝난 뒤에 돌아
+   이미 저장된 항목을 보고 중복으로 걸러진다(동시에 두 번 저장되는 일이 없다). */
+let addQueue = Promise.resolve();
+function addFiles(files, folderId) {
+  const run = () => addFilesRun(files, folderId);
+  const p = addQueue.then(run, run);
+  addQueue = p.then(() => {}, () => {});
+  return p;
+}
+
+async function addFilesRun(files, folderId) {
   const list = Array.from(files || []).filter(f =>
     isVideoFile(f) || /^image\//.test((f && f.type) || '') || IMG_EXT_RE.test((f && f.name) || ''));
-  if (!list.length) { toast('사진·동영상 파일이 없습니다'); return; }
-  if (!state.key) return;
+  if (!list.length) { toast('사진·동영상 파일이 없습니다'); return { ok: 0, dup: 0, fail: 0, tooBig: 0 }; }
+  if (!state.key) return { ok: 0, dup: 0, fail: 0, tooBig: 0 };
   state.uploads++;
   showProgress(0, list.length, '');
-  let ok = 0, fail = 0, tooBig = 0;
+  let ok = 0, fail = 0, tooBig = 0, dup = 0;
+  const seen = new Set();   // 이번에 고른 파일끼리도 같은 내용이면 하나만 저장
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
     if (!state.key) { fail++; continue; }
@@ -1263,32 +1317,40 @@ async function addFiles(files, folderId) {
     if (video && f.size > VIDEO_MAX) { tooBig++; continue; }   // 브라우저 메모리 보호
     showProgress(i, list.length, f.name);
     try {
-      let thumb, duration = 0;
-      const kind = video ? 'video' : 'image';
-      if (video) {
-        const cap = await captureVideoThumb(f);
-        thumb = cap.thumb;
-        duration = cap.duration || 0;
-        if (!thumb || !thumb.length) thumb = B64.dec(TINY_JPEG_B64);
-      } else {
-        thumb = await makeThumb(f);
-      }
       const raw = new Uint8Array(await f.arrayBuffer());
-      const meta = {
-        kind: kind,
-        name: f.name || ((video ? '동영상 ' : '사진 ') + (i + 1)),
-        type: f.type || (video ? 'video/mp4' : 'image/jpeg'),
-        size: raw.length,
-        fav: false,
-        folderId: folderId || null,
-        createdAt: Date.now() + i
-      };
-      if (video) meta.duration = duration;
-      const me = await encJSON(state.key, meta);
-      const te = await encBytes(state.key, thumb);
-      const be = await encBytes(state.key, raw);
-      await insertItem({ createdAt: meta.createdAt, metaIv: me.iv, metaCt: me.ct, thumbIv: te.iv, thumbCt: te.ct }, { iv: be.iv, data: be.ct });
-      ok++;
+      const hash = await sha256Hex(raw);
+      if (await findDuplicateItem(hash, raw.length, seen)) {
+        dup++;                       // 이미 저장된 파일 → 암호화·저장하지 않고 건너뜀
+        seen.add(hash);
+      } else {
+        let thumb, duration = 0;
+        const kind = video ? 'video' : 'image';
+        if (video) {
+          const cap = await captureVideoThumb(f);
+          thumb = cap.thumb;
+          duration = cap.duration || 0;
+          if (!thumb || !thumb.length) thumb = B64.dec(TINY_JPEG_B64);
+        } else {
+          thumb = await makeThumb(f);
+        }
+        const meta = {
+          kind: kind,
+          name: f.name || ((video ? '동영상 ' : '사진 ') + (i + 1)),
+          type: f.type || (video ? 'video/mp4' : 'image/jpeg'),
+          size: raw.length,
+          hash: hash,
+          fav: false,
+          folderId: folderId || null,
+          createdAt: Date.now() + i
+        };
+        if (video) meta.duration = duration;
+        const me = await encJSON(state.key, meta);
+        const te = await encBytes(state.key, thumb);
+        const be = await encBytes(state.key, raw);
+        await insertItem({ createdAt: meta.createdAt, metaIv: me.iv, metaCt: me.ct, thumbIv: te.iv, thumbCt: te.ct }, { iv: be.iv, data: be.ct });
+        ok++;
+        seen.add(hash);
+      }
       showProgress(i + 1, list.length, f.name);
     } catch (e) {
       console.warn('저장 실패', f.name, e);
@@ -1299,12 +1361,14 @@ async function addFiles(files, folderId) {
   state.uploads--;
   hideProgress();
   if (state.key) { await loadItems(); renderAll(); }
-  if (tooBig) {
-    toast('300MB 이하 동영상만 추가할 수 있습니다' + (ok ? ' (' + ok + '개 저장)' : ''), 3200);
-  } else {
-    if (ok) toast(ok + '개 저장했습니다');
-    if (fail) toast(fail + '개를 저장하지 못했습니다', 2600);
-  }
+  let msg = '';
+  if (ok > 0 && dup > 0) msg = ok + '개 저장 (중복 ' + dup + '개 건너뜀)';
+  else if (ok === 0 && dup > 0) msg = '이미 저장된 파일입니다 (중복 ' + dup + '개 건너뜀)';
+  else if (ok > 0) msg = ok + '개 저장했습니다';
+  if (fail) msg += (msg ? ' · ' : '') + fail + '개를 저장하지 못했습니다';
+  if (tooBig) msg = '300MB 이하 동영상만 추가할 수 있습니다' + (msg ? ' · ' + msg : '');
+  if (msg) toast(msg, (tooBig || fail || dup) ? 3200 : 2000);
+  return { ok: ok, dup: dup, fail: fail, tooBig: tooBig };
 }
 
 function insertItem(itemRec, blobRec) {
@@ -1410,6 +1474,70 @@ async function deleteItems(ids) {
     const u = state.thumbs.get(id);
     if (u) { try { URL.revokeObjectURL(u); } catch (e) {} state.thumbs.delete(id); }
   });
+}
+
+/* ───────────── 중복 파일 정리 ───────────── */
+/* 같은 내용(해시)으로 두 번 이상 저장된 항목을 찾아 가장 먼저 저장한 것만 남긴다.
+   남는 항목에 즐겨찾기가 없고 지워지는 사본 중에 즐겨찾기가 있으면 표시를 남는 항목으로 옮긴다.
+   같은 크기끼리만 해시를 계산한다(해시가 없는 예전 항목은 이때 한 번 복호화해 계산·저장). */
+async function cleanupDuplicates() {
+  if (!state.key) return { removed: 0, groups: 0 };
+  const bySize = new Map();
+  for (const it of state.items) {
+    const s = (it.meta && typeof it.meta.size === 'number') ? it.meta.size : -1;
+    if (!bySize.has(s)) bySize.set(s, []);
+    bySize.get(s).push(it);
+  }
+  const total = state.items.length;
+  const hashed = [];
+  let step = 0;
+  showProgress(0, total, '중복 확인 중');
+  for (const group of bySize.values()) {
+    if (group.length > 1) {
+      for (const it of group) {
+        const h = await itemHash(it);
+        if (h) hashed.push({ it: it, h: h });
+        step++;
+        showProgress(Math.min(step, total), total, '중복 확인 중');
+        await sleep(0);
+      }
+    } else {
+      step += group.length;
+      showProgress(Math.min(step, total), total, '중복 확인 중');
+    }
+  }
+  hideProgress();
+
+  const byHash = new Map();
+  for (const x of hashed) {
+    if (!byHash.has(x.h)) byHash.set(x.h, []);
+    byHash.get(x.h).push(x.it);
+  }
+  const removeIds = [];
+  let groups = 0;
+  for (const list of byHash.values()) {
+    if (list.length < 2) continue;
+    groups++;
+    // 가장 먼저 저장한 항목을 남긴다(같은 시각이면 번호가 작은 것)
+    list.sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || (a.id - b.id));
+    const keep = list[0];
+    const rest = list.slice(1);
+    if (!keep.meta.fav && rest.some(i => i.meta.fav)) {
+      try {
+        await updateItemMeta(keep.id, (m) => { m.fav = true; });
+        keep.meta.fav = true;
+      } catch (e) {}
+    }
+    rest.forEach(i => removeIds.push(i.id));
+  }
+  if (removeIds.length) {
+    await deleteItems(removeIds);
+    await loadItems();
+    renderAll();
+  } else {
+    renderFooter();
+  }
+  return { removed: removeIds.length, groups: groups };
 }
 
 /* ───────────── 뷰어 ───────────── */
@@ -1901,6 +2029,25 @@ function openSettings() {
       addF.addEventListener('click', () => promptNewFolder());
       frag.appendChild(addF);
 
+      frag.appendChild(sec('정리'));
+      const dupRow = document.createElement('div');
+      dupRow.className = 'row';
+      dupRow.id = 'dupCleanRow';
+      dupRow.innerHTML = '<div class="rl"><div class="rt">🧹 중복 파일 정리</div><div class="rs">같은 사진·동영상이 여러 번 저장됐을 때 1개만 남깁니다. 즐겨찾기는 남는 쪽으로 옮깁니다</div></div>';
+      const dupBtn = document.createElement('button');
+      dupBtn.type = 'button'; dupBtn.className = 'btn tiny'; dupBtn.id = 'dupCleanBtn'; dupBtn.textContent = '정리';
+      dupBtn.style.whiteSpace = 'nowrap'; dupBtn.style.flex = '0 0 auto';
+      dupBtn.addEventListener('click', () => {
+        confirmSheet('중복 파일 정리', '같은 내용으로 여러 번 저장된 사진·동영상을 찾아 1개만 남기고 나머지를 삭제합니다.\n가장 먼저 저장한 항목을 남기며, 즐겨찾기 표시는 남는 항목으로 옮깁니다.', async () => {
+          const r = await cleanupDuplicates();
+          if (r.removed) toast('중복 ' + r.removed + '개를 정리했습니다', 2600);
+          else toast('중복된 파일이 없습니다', 2200);
+          setTimeout(() => { if (settingsOpen) openSettings(); }, 40);
+        }, '정리');
+      });
+      dupRow.appendChild(dupBtn);
+      frag.appendChild(dupRow);
+
       frag.appendChild(sec('백업'));
       const expRow = document.createElement('div');
       expRow.className = 'row';
@@ -1913,7 +2060,7 @@ function openSettings() {
 
       const impRow = document.createElement('div');
       impRow.className = 'row';
-      impRow.innerHTML = '<div class="rl"><div class="rt">백업 가져오기</div><div class="rs">.svault 파일을 골라 그 백업의 PIN을 입력하면 복원됩니다</div></div>';
+      impRow.innerHTML = '<div class="rl"><div class="rt">백업 가져오기</div><div class="rs">.svault 파일을 골라 그 백업의 PIN을 입력하면 복원됩니다. 이미 있는 파일은 다시 저장하지 않습니다</div></div>';
       const imb = document.createElement('button');
       imb.type = 'button'; imb.className = 'btn tiny'; imb.textContent = '가져오기';
       imb.addEventListener('click', () => { closeSheet(); pickBackupFile(); });
@@ -2594,7 +2741,7 @@ async function onBackupPicked() {
     const n = await importData(data, bkey, salt, iterations, pin.length);
     sh.close();
     state.settings.autoLock = state.settings.autoLock;
-    toast(n + '개를 복원했습니다');
+    toast(n.count + '개를 복원했습니다' + (n.dup ? ' (중복 ' + n.dup + '개 건너뜀)' : ''), n.dup ? 3000 : 2000);
   } catch (e) {
     console.error(e);
     sh.close();
@@ -2640,7 +2787,7 @@ async function importData(data, bkey, salt, iterations, pinLen) {
     await loadItems();
     showScreen('vaultView');
     renderAll();
-    return done;
+    return { count: done, dup: 0 };
   }
 
   // 기존 금고가 있으면 현재 키로 재암호화하여 병합
@@ -2657,27 +2804,37 @@ async function importData(data, bkey, salt, iterations, pinLen) {
   }
   await saveFolders();
 
-  let done = 0;
+  let done = 0, dup = 0, handled = 0;
+  const seen = new Set();   // 같은 백업 안에 같은 파일이 두 번 들어 있어도 한 번만
   for (const it of data.items) {
     try {
       const meta = await decJSON(bkey, B64.dec(it.m.iv), B64.dec(it.m.ct));
       const thumb = await decBytes(bkey, B64.dec(it.t.iv), B64.dec(it.t.ct));
       const blob = await decBytes(bkey, B64.dec(it.b.iv), B64.dec(it.b.ct));
-      if (meta.folderId && idMap[meta.folderId]) meta.folderId = idMap[meta.folderId];
-      meta.createdAt = meta.createdAt || it.createdAt || Date.now();
-      const me = await encJSON(state.key, meta);
-      const te = await encBytes(state.key, thumb);
-      const be = await encBytes(state.key, blob);
-      await insertItem({ createdAt: meta.createdAt, metaIv: me.iv, metaCt: me.ct, thumbIv: te.iv, thumbCt: te.ct }, { iv: be.iv, data: be.ct });
-      done++;
+      const hash = await sha256Hex(blob);
+      if (await findDuplicateItem(hash, blob.length, seen)) {
+        dup++;                       // 이미 금고에 있는 내용 → 다시 저장하지 않는다
+        seen.add(hash);
+      } else {
+        if (meta.folderId && idMap[meta.folderId]) meta.folderId = idMap[meta.folderId];
+        meta.createdAt = meta.createdAt || it.createdAt || Date.now();
+        meta.hash = hash;
+        const me = await encJSON(state.key, meta);
+        const te = await encBytes(state.key, thumb);
+        const be = await encBytes(state.key, blob);
+        await insertItem({ createdAt: meta.createdAt, metaIv: me.iv, metaCt: me.ct, thumbIv: te.iv, thumbCt: te.ct }, { iv: be.iv, data: be.ct });
+        done++;
+        seen.add(hash);
+      }
     } catch (e) { console.warn('항목 복원 실패', e); }
-    if (bar) bar.style.width = Math.round((done / Math.max(1, data.items.length)) * 100) + '%';
-    if (txt) txt.textContent = done + ' / ' + data.items.length;
+    handled++;
+    if (bar) bar.style.width = Math.round((handled / Math.max(1, data.items.length)) * 100) + '%';
+    if (txt) txt.textContent = handled + ' / ' + data.items.length;
     await sleep(0);
   }
   await loadItems();
   renderAll();
-  return done;
+  return { count: done, dup: dup };
 }
 
 /* ───────────── 자동 잠금 ───────────── */
@@ -2903,6 +3060,12 @@ window.__svault = {
     id: i.id, name: i.meta.name, type: i.meta.type, size: i.meta.size,
     kind: itemKind(i), duration: i.meta.duration || 0, folderId: i.meta.folderId || null, fav: !!i.meta.fav
   })),
+  hashes: () => state.items.map(i => ({
+    id: i.id, name: i.meta.name, size: i.meta.size, hash: i.meta.hash || null, fav: !!i.meta.fav,
+    createdAt: i.createdAt || 0
+  })),
+  cleanupDuplicates: () => cleanupDuplicates(),
+  settingsOpen: () => settingsOpen,
   addFiles: (files, folderId) => addFiles(files, folderId === undefined ? null : folderId),
   openViewer: (id) => openViewer(id),
   step: (d) => viewerStep(d),
