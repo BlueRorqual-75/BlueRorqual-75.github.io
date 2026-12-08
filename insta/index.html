@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#07080a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0e13'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle'%3E%F0%9F%93%B1%3C/text%3E%3C/svg%3E" />
+<title>내 인스타 2계정 허브</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{min-height:100%}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Segoe UI",Roboto,sans-serif;
+    background:#07080a;
+    background-image:radial-gradient(900px 460px at 50% -8%, #1b2030 0%, #07080a 62%);
+    color:#f4f7fa;
+    padding:max(20px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom));
+    -webkit-font-smoothing:antialiased;
+    line-height:1.45;
+  }
+  .wrap{width:100%;max-width:520px;margin:0 auto}
+
+  /* header */
+  .top{margin:4px 4px 20px}
+  .top h1{font-size:21px;font-weight:800;letter-spacing:-.02em;margin:0 0 6px}
+  .top p{margin:0;font-size:12.5px;color:#8a93a2;line-height:1.55}
+  .top .stamp{
+    display:inline-flex;align-items:center;gap:5px;margin-top:10px;
+    font-size:11.5px;color:#a9b3c2;background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.09);border-radius:999px;padding:5px 11px;
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:#3be08c;box-shadow:0 0 8px #3be08c}
+
+  /* account card */
+  .acct{
+    position:relative;border-radius:22px;padding:18px 16px 16px;margin-bottom:16px;
+    background:linear-gradient(180deg, rgba(255,255,255,.065), rgba(255,255,255,.022));
+    border:1px solid rgba(255,255,255,.09);
+    box-shadow:0 12px 34px rgba(0,0,0,.38);
+  }
+  .acct.bee{--accent:#f7c948;--accent-soft:rgba(247,201,72,.13);--ring:linear-gradient(135deg,#f7c948,#ff9d3c)}
+  .acct.love{--accent:#ff6b8b;--accent-soft:rgba(255,107,139,.13);--ring:linear-gradient(135deg,#ff6b8b,#c26bff)}
+  .acct::before{
+    content:"";position:absolute;pointer-events:none;inset:0;border-radius:22px;
+    background:radial-gradient(220px 130px at 100% 0%, var(--accent-soft), transparent 70%);
+  }
+  .who-row{display:flex;align-items:center;gap:14px;position:relative}
+  .avatar-ring{
+    flex:0 0 auto;width:76px;height:76px;border-radius:50%;padding:2.5px;
+    background:var(--ring);
+  }
+  .avatar-ring img{
+    display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;
+    background:#171b22;
+  }
+  .who{min-width:0;flex:1}
+  .handle{font-size:16.5px;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .badge{
+    font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--accent);
+    background:var(--accent-soft);border:1px solid rgba(255,255,255,.10);
+    border-radius:6px;padding:1.5px 6px;vertical-align:middle;
+  }
+  .name{font-size:13px;color:#c3cbd6;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bio{font-size:12.5px;color:#8f99a8;margin-top:5px;line-height:1.45;word-break:keep-all}
+
+  /* stats */
+  .stats{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:8px;
+    margin:16px 0 14px;position:relative;
+    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);
+    border-radius:14px;padding:10px 4px;
+  }
+  .stats div{text-align:center}
+  .stats b{display:block;font-size:17px;font-weight:800;letter-spacing:-.01em;line-height:1.2}
+  .stats span{display:block;font-size:11px;color:#828c9b;margin-top:1px}
+
+  /* action buttons */
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;position:relative}
+  .btn{
+    display:flex;align-items:center;justify-content:center;gap:6px;
+    min-height:48px;padding:10px 8px;border-radius:14px;
+    font-size:13.5px;font-weight:700;letter-spacing:-.01em;
+    color:#eef2f7;text-decoration:none;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);
+    transition:transform .1s ease, background .15s ease;
+  }
+  .btn:active{transform:scale(.97);background:rgba(255,255,255,.11)}
+  .btn.primary{
+    background:var(--ring);border:none;color:#14161b;
+    box-shadow:0 6px 18px rgba(0,0,0,.35);
+  }
+  .btn.primary:active{filter:brightness(1.06)}
+
+  /* section titles */
+  .sec{
+    display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+    font-size:13px;font-weight:800;color:#dfe5ee;letter-spacing:-.01em;
+    margin:20px 2px 9px;
+  }
+  .sec span{font-size:11px;font-weight:600;color:#7d8797}
+
+  /* reels strip */
+  .strip{
+    display:flex;gap:10px;overflow-x:auto;overflow-y:hidden;
+    padding:2px 2px 6px;margin:0 -2px;
+    scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+  }
+  .strip::-webkit-scrollbar{display:none}
+  .clip{
+    position:relative;flex:0 0 auto;width:142px;scroll-snap-align:start;
+    text-decoration:none;color:inherit;
+  }
+  .clip .ph{
+    position:relative;width:100%;aspect-ratio:9/16;border-radius:14px;overflow:hidden;
+    background:#141821;border:1px solid rgba(255,255,255,.08);
+  }
+  .clip img{display:block;width:100%;height:100%;object-fit:cover}
+  .clip .tag{
+    position:absolute;top:7px;left:7px;font-size:10px;font-weight:800;
+    color:#14161b;background:rgba(255,255,255,.9);border-radius:999px;padding:2px 7px;
+  }
+  .clip .cap{
+    display:block;margin-top:6px;font-size:11.5px;color:#c2cad6;line-height:1.35;
+    height:2.7em;overflow:hidden;
+  }
+  .clip:active .ph{transform:scale(.98)}
+  .more-tile{
+    flex:0 0 auto;width:142px;scroll-snap-align:start;text-decoration:none;color:#9aa4b3;
+    display:flex;flex-direction:column;
+  }
+  .more-tile .ph{
+    width:100%;aspect-ratio:9/16;border-radius:14px;
+    border:1.5px dashed rgba(255,255,255,.16);background:rgba(255,255,255,.025);
+    display:flex;align-items:center;justify-content:center;text-align:center;
+    font-size:12.5px;font-weight:700;line-height:1.5;padding:8px;
+  }
+  .more-tile .cap{display:block;margin-top:6px;font-size:11.5px;color:#7d8797;height:2.7em}
+
+  /* memo */
+  textarea{
+    width:100%;min-height:84px;resize:vertical;
+    padding:12px 13px;border-radius:14px;
+    font-family:inherit;font-size:13.5px;line-height:1.55;color:#eef2f7;
+    background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);
+    outline:none;
+  }
+  textarea::placeholder{color:#697383}
+  textarea:focus{border-color:rgba(255,255,255,.24);background:rgba(255,255,255,.06)}
+  .savehint{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    font-size:11px;color:#6f7a8a;margin:6px 3px 0;min-height:15px;
+  }
+  .savehint .ok{color:#3be08c;opacity:0;transition:opacity .2s}
+  .savehint .ok.on{opacity:1}
+
+  /* checklist */
+  .check{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+  .check li{margin:0}
+  .check label{
+    display:flex;align-items:center;gap:10px;min-height:44px;
+    padding:9px 12px;border-radius:13px;cursor:pointer;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+    font-size:13px;color:#cfd7e2;transition:background .15s ease,border-color .15s ease;
+  }
+  .check label:active{background:rgba(255,255,255,.075)}
+  .check input{
+    appearance:none;-webkit-appearance:none;flex:0 0 auto;
+    width:21px;height:21px;border-radius:6px;margin:0;
+    border:1.6px solid rgba(255,255,255,.28);background:transparent;
+    display:grid;place-items:center;
+  }
+  .check input:checked{background:var(--accent);border-color:var(--accent)}
+  .check input:checked::after{
+    content:"";width:5px;height:9px;border:2.2px solid #14161b;
+    border-top:0;border-left:0;transform:rotate(43deg) translateY(-1px);
+  }
+  .check input:checked + span{color:#f4f7fa;font-weight:700}
+  .check .num{font-size:11px;font-weight:800;color:var(--accent);opacity:.85;min-width:12px}
+  .reset{
+    display:block;width:100%;margin-top:8px;padding:9px;
+    font-family:inherit;font-size:11.5px;color:#7d8797;
+    background:transparent;border:1px dashed rgba(255,255,255,.12);border-radius:12px;
+  }
+  .reset:active{background:rgba(255,255,255,.05)}
+
+  /* footer note */
+  .note{
+    font-size:11.5px;color:#6d7788;line-height:1.65;
+    background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);
+    border-radius:14px;padding:12px 14px;margin:6px 0 18px;
+  }
+  .note b{color:#9aa4b3;font-weight:700}
+  .foot{font-size:11px;color:#4d5461;text-align:center;line-height:1.7;margin:22px 0 0}
+
+  @media (min-width:560px){
+    body{padding-left:20px;padding-right:20px}
+    .top h1{font-size:24px}
+    .acct{padding:22px 20px 18px}
+    .avatar-ring{width:88px;height:88px}
+    .handle{font-size:18px}
+    .btn{min-height:52px;font-size:14.5px}
+    .clip,.more-tile{width:160px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <h1>📱 내 인스타 2계정 허브</h1>
+    <p>두 계정을 한 화면에서 보고, 누르면 바로 인스타로 열려요.</p>
+    <div class="stamp"><span class="dot"></span><span id="stamp">데이터 확인 2026-12-08 · 화요일</span></div>
+  </header>
+
+  <main>
+
+    <!-- ============ 계정 1: @jjeryanolja ============ -->
+    <section class="acct bee" data-acct="jjeryanolja" aria-label="@jjeryanolja 계정">
+      <div class="who-row">
+        <div class="avatar-ring">
+          <img src="avatar-jjeryanolja.jpg" alt="@jjeryanolja 프로필 사진" width="76" height="76" />
+        </div>
+        <div class="who">
+          <div class="handle">@jjeryanolja <span class="badge">본계정 로그인</span></div>
+          <div class="name">jjery_love.ai</div>
+          <div class="bio">🐝 행복과 웃음을 주는 ai 릴스 🐱💛</div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div><b>2</b><span>게시물</span></div>
+        <div><b>13</b><span>팔로워</span></div>
+        <div><b>25</b><span>팔로잉</span></div>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" href="https://www.instagram.com/jjeryanolja/" target="_blank" rel="noopener">프로필 열기</a>
+        <a class="btn" href="https://www.instagram.com/jjeryanolja/reels/" target="_blank" rel="noopener">릴스 탭</a>
+        <a class="btn" href="https://www.instagram.com/" target="_blank" rel="noopener">새 릴스 올리기</a>
+        <a class="btn" href="https://www.instagram.com/accounts/edit/" target="_blank" rel="noopener">계정 설정</a>
+      </div>
+
+      <h2 class="sec">최근 릴스 <span>2개</span></h2>
+      <div class="strip">
+        <a class="clip" href="https://www.instagram.com/jjeryanolja/reel/Dgrou7jhkiX/" target="_blank" rel="noopener">
+          <span class="ph"><img src="jjeryanolja-1.jpg" alt="최신 릴스 썸네일" loading="lazy" /><span class="tag">NEW</span></span>
+          <span class="cap">영상 릴스</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/jjeryanolja/reel/DgrlRciB60y/" target="_blank" rel="noopener">
+          <span class="ph"><img src="jjeryanolja-2.jpg" alt="두 번째 릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">영상 릴스</span>
+        </a>
+        <a class="more-tile" href="https://www.instagram.com/jjeryanolja/reels/" target="_blank" rel="noopener">
+          <span class="ph">릴스 전체<br />보기 →</span>
+          <span class="cap">전체 릴스 탭 열기</span>
+        </a>
+      </div>
+
+      <h2 class="sec">오늘의 릴스 메모 <span>자동 저장</span></h2>
+      <textarea data-memo="jjeryanolja" placeholder="오늘 올릴 릴스 아이디어·자막·해시태그를 적어두세요."></textarea>
+      <div class="savehint"><span>이 폰에만 저장돼요</span><span class="ok" data-ok="jjeryanolja">저장됨 ✓</span></div>
+
+      <h2 class="sec">바이럴 5점 체크</h2>
+      <ul class="check" data-check="jjeryanolja">
+        <li><label><input type="checkbox" data-i="0" /><span class="num">1</span><span>고화질 업로드 ON</span></label></li>
+        <li><label><input type="checkbox" data-i="1" /><span class="num">2</span><span>3초 훅</span></label></li>
+        <li><label><input type="checkbox" data-i="2" /><span class="num">3</span><span>9:16 원본</span></label></li>
+        <li><label><input type="checkbox" data-i="3" /><span class="num">4</span><span>커스텀 커버</span></label></li>
+        <li><label><input type="checkbox" data-i="4" /><span class="num">5</span><span>해시태그 5~12개</span></label></li>
+      </ul>
+      <button class="reset" type="button" data-reset="jjeryanolja">체크 초기화</button>
+    </section>
+
+    <!-- ============ 계정 2: @love_is_great_75 ============ -->
+    <section class="acct love" data-acct="love_is_great_75" aria-label="@love_is_great_75 계정">
+      <div class="who-row">
+        <div class="avatar-ring">
+          <img src="avatar-love.jpg" alt="@love_is_great_75 프로필 사진" width="76" height="76" />
+        </div>
+        <div class="who">
+          <div class="handle">@love_is_great_75 <span class="badge">공개 계정</span></div>
+          <div class="name">love ❤️</div>
+          <div class="bio">디지털 크리에이터</div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div><b>352</b><span>게시물</span></div>
+        <div><b>15</b><span>팔로워</span></div>
+        <div><b>6</b><span>팔로잉</span></div>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" href="https://www.instagram.com/love_is_great_75/" target="_blank" rel="noopener">프로필 열기</a>
+        <a class="btn" href="https://www.instagram.com/love_is_great_75/reels/" target="_blank" rel="noopener">릴스 탭</a>
+        <a class="btn" href="https://www.instagram.com/" target="_blank" rel="noopener">새 릴스 올리기</a>
+        <a class="btn" href="https://www.instagram.com/accounts/edit/" target="_blank" rel="noopener">계정 설정</a>
+      </div>
+
+      <h2 class="sec">최근 릴스 <span>6개</span></h2>
+      <div class="strip">
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/Dgrp97tqQcz/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-1.jpg" alt="최신 릴스 썸네일" loading="lazy" /><span class="tag">NEW</span></span>
+          <span class="cap">영상 릴스</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/DgrWPqkKHkT/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-2.jpg" alt="릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">영상 릴스</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/DgrIQ_OKDmG/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-3.jpg" alt="릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">영상 릴스</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/Dgq6wRRqA3K/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-4.jpg" alt="릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">나에게 필요한 아이템🥰😍</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/Dgq2HxcqoXd/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-5.jpg" alt="릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">이거 어디서 팔죠???</span>
+        </a>
+        <a class="clip" href="https://www.instagram.com/love_is_great_75/reel/Dgqx16YKiDK/" target="_blank" rel="noopener">
+          <span class="ph"><img src="love-6.jpg" alt="릴스 썸네일" loading="lazy" /></span>
+          <span class="cap">일어날래!!! 죽을래?? 😱😱😱 늦잠자는 사람에게 보내주세요 ㅋㅋㅋ</span>
+        </a>
+        <a class="more-tile" href="https://www.instagram.com/love_is_great_75/reels/" target="_blank" rel="noopener">
+          <span class="ph">릴스 전체<br />보기 →</span>
+          <span class="cap">전체 릴스 탭 열기</span>
+        </a>
+      </div>
+
+      <h2 class="sec">오늘의 릴스 메모 <span>자동 저장</span></h2>
+      <textarea data-memo="love_is_great_75" placeholder="오늘 올릴 릴스 아이디어·자막·해시태그를 적어두세요."></textarea>
+      <div class="savehint"><span>이 폰에만 저장돼요</span><span class="ok" data-ok="love_is_great_75">저장됨 ✓</span></div>
+
+      <h2 class="sec">바이럴 5점 체크</h2>
+      <ul class="check" data-check="love_is_great_75">
+        <li><label><input type="checkbox" data-i="0" /><span class="num">1</span><span>고화질 업로드 ON</span></label></li>
+        <li><label><input type="checkbox" data-i="1" /><span class="num">2</span><span>3초 훅</span></label></li>
+        <li><label><input type="checkbox" data-i="2" /><span class="num">3</span><span>9:16 원본</span></label></li>
+        <li><label><input type="checkbox" data-i="3" /><span class="num">4</span><span>커스텀 커버</span></label></li>
+        <li><label><input type="checkbox" data-i="4" /><span class="num">5</span><span>해시태그 5~12개</span></label></li>
+      </ul>
+      <button class="reset" type="button" data-reset="love_is_great_75">체크 초기화</button>
+    </section>
+
+    <p class="note">
+      <b>참고</b> · 숫자는 2026-12-08에 확인한 값이라 인스타 앱에서 조금씩 달라져요.
+      <b>계정 설정</b>과 <b>새 릴스 올리기</b>는 그 순간 인스타에 로그인된 계정으로 열려요.
+    </p>
+
+  </main>
+
+  <p class="foot">홈 화면에 추가하면 앱처럼 바로 열 수 있어요.<br />도구함 · bluerorqual-75.github.io</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var KEY = "instaHub.v1";
+
+  function read() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      var d = raw ? JSON.parse(raw) : null;
+      return (d && typeof d === "object") ? d : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function write(d) {
+    try { localStorage.setItem(KEY, JSON.stringify(d)); return true; }
+    catch (e) { return false; }
+  }
+
+  var data = read();
+  if (!data.memo || typeof data.memo !== "object") data.memo = {};
+  if (!data.checks || typeof data.checks !== "object") data.checks = {};
+
+  /* ---------- memo ---------- */
+  var timers = {};
+  var hints = document.querySelectorAll("[data-ok]");
+  var hintMap = {};
+  for (var h = 0; h < hints.length; h++) hintMap[hints[h].getAttribute("data-ok")] = hints[h];
+
+  function flash(key) {
+    var el = hintMap[key];
+    if (!el) return;
+    el.classList.add("on");
+    setTimeout(function () { el.classList.remove("on"); }, 1300);
+  }
+
+  var areas = document.querySelectorAll("textarea[data-memo]");
+  for (var i = 0; i < areas.length; i++) {
+    (function (ta) {
+      var key = ta.getAttribute("data-memo");
+      if (typeof data.memo[key] === "string") ta.value = data.memo[key];
+      ta.addEventListener("input", function () {
+        data.memo[key] = ta.value;
+        clearTimeout(timers[key]);
+        timers[key] = setTimeout(function () {
+          if (write(data)) flash(key);
+        }, 350);
+      });
+      ta.addEventListener("blur", function () {
+        data.memo[key] = ta.value;
+        if (write(data)) flash(key);
+      });
+    })(areas[i]);
+  }
+
+  /* ---------- checklist ---------- */
+  var lists = document.querySelectorAll("ul[data-check]");
+  for (var j = 0; j < lists.length; j++) {
+    (function (ul) {
+      var key = ul.getAttribute("data-check");
+      var saved = data.checks[key];
+      if (!Array.isArray(saved)) saved = data.checks[key] = [];
+      var boxes = ul.querySelectorAll('input[type="checkbox"]');
+      for (var k = 0; k < boxes.length; k++) {
+        boxes[k].checked = saved.indexOf(k) !== -1;
+        boxes[k].addEventListener("change", function () {
+          var on = [];
+          var all = ul.querySelectorAll('input[type="checkbox"]');
+          for (var m = 0; m < all.length; m++) if (all[m].checked) on.push(m);
+          data.checks[key] = on;
+          write(data);
+        });
+      }
+    })(lists[j]);
+  }
+
+  var resets = document.querySelectorAll("button[data-reset]");
+  for (var r = 0; r < resets.length; r++) {
+    (function (btn) {
+      btn.addEventListener("click", function () {
+        var key = btn.getAttribute("data-reset");
+        data.checks[key] = [];
+        write(data);
+        var ul = document.querySelector('ul[data-check="' + key + '"]');
+        if (!ul) return;
+        var all = ul.querySelectorAll('input[type="checkbox"]');
+        for (var n = 0; n < all.length; n++) all[n].checked = false;
+      });
+    })(resets[r]);
+  }
+
+})();
+</script>
+</body>
+</html>
