@@ -374,7 +374,7 @@ const state = {
   config: null,
   folders: [],
   items: [],
-  view: 'all',            // 'all' | 'fav' | 'folder'
+  view: 'folder',         // 'fav' | 'folder'  (전체 보기 탭 없음)
   folderId: null,
   selecting: false,
   selected: new Set(),
@@ -748,8 +748,7 @@ async function enterVault(key) {
   await loadItems();
   state.selecting = false;
   state.selected.clear();
-  state.view = 'all';
-  state.folderId = null;
+  setDefaultView();
   showScreen('vaultView');
   renderAll();
 }
@@ -846,6 +845,22 @@ async function findDuplicateItem(hash, size, seen) {
 }
 
 /* ───────────── 필터/렌더 ───────────── */
+/* 전체 보기 탭이 없으므로 기본 선택은 첫 번째 폴더, 폴더가 없으면 미분류. */
+function setDefaultView() {
+  if (state.folders.length) {
+    state.view = 'folder';
+    state.folderId = state.folders[0].id;
+  } else {
+    state.view = 'folder';
+    state.folderId = '__none';
+  }
+}
+/* 보고 있던 폴더가 사라졌거나 예전 'all' 값이 남아 있으면 기본 보기로 되돌린다. */
+function ensureValidView() {
+  if (state.view !== 'fav' && state.view !== 'folder') { setDefaultView(); return; }
+  if (state.view === 'folder' && state.folderId !== '__none' &&
+      !state.folders.some(f => f.id === state.folderId)) setDefaultView();
+}
 function visibleItems() {
   if (state.view === 'fav') return state.items.filter(i => i.meta.fav);
   if (state.view === 'folder') {
@@ -866,6 +881,7 @@ function unassignedCount() {
 }
 
 function renderAll() {
+  ensureValidView();
   renderAlbums();
   renderGrid();
   renderFooter();
@@ -874,7 +890,6 @@ function renderAll() {
 function renderAlbums() {
   const box = $('#albums');
   box.innerHTML = '';
-  const total = state.items.length;
   const favN = state.items.filter(i => i.meta.fav).length;
   const mk = (label, n, active, onclick, extra) => {
     const b = document.createElement('button');
@@ -893,7 +908,6 @@ function renderAlbums() {
     box.appendChild(b);
     return b;
   };
-  mk('전체', total, state.view === 'all', () => { state.view = 'all'; state.folderId = null; renderAll(); });
   mk('★ 즐겨찾기', favN, state.view === 'fav', () => { state.view = 'fav'; state.folderId = null; renderAll(); });
   state.folders.forEach(f => {
     mk(f.name, countFor(f.id), state.view === 'folder' && state.folderId === f.id, () => {
@@ -901,7 +915,7 @@ function renderAlbums() {
     });
   });
   const un = unassignedCount();
-  if (un > 0 && state.folders.length) {
+  if (un > 0 || !state.folders.length) {
     mk('미분류', un, state.view === 'folder' && state.folderId === '__none', () => {
       state.view = 'folder'; state.folderId = '__none'; renderAll();
     });
@@ -1065,7 +1079,7 @@ function promptDeleteFolder(f) {
   confirmSheet('폴더 삭제', '‘' + f.name + '’ 폴더를 삭제할까요?' + (n ? '\n이 폴더의 ' + n + '개 항목은 지워지지 않고 ‘미분류’로 남습니다.' : ''), async () => {
     state.folders = state.folders.filter(x => x.id !== f.id);
     await saveFolders();
-    if (state.folderId === f.id) { state.view = 'all'; state.folderId = null; }
+    if (state.folderId === f.id) setDefaultView();
     renderAll();
     setTimeout(() => { if (settingsOpen) openSettings(); }, 40);
     toast('폴더를 삭제했습니다');
@@ -1396,6 +1410,7 @@ async function onFilesPicked() {
   const files = Array.from(input.files || []);
   state.lockGuardUntil = 0;
   if (!files.length) return;
+  ensureValidView();
   let folderId;
   if (state.view === 'folder' && state.folderId && state.folderId !== '__none') {
     folderId = state.folderId;
