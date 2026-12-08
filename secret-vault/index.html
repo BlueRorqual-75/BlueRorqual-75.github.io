@@ -859,7 +859,10 @@ function setDefaultView() {
 function ensureValidView() {
   if (state.view !== 'fav' && state.view !== 'folder') { setDefaultView(); return; }
   if (state.view === 'folder' && state.folderId !== '__none' &&
-      !state.folders.some(f => f.id === state.folderId)) setDefaultView();
+      !state.folders.some(f => f.id === state.folderId)) { setDefaultView(); return; }
+  // 미분류를 보던 중 폴더가 생기고 미분류 사진이 없어져 탭이 숨겨지는 경우
+  if (state.view === 'folder' && state.folderId === '__none' &&
+      state.folders.length && unassignedCount() === 0) setDefaultView();
 }
 function visibleItems() {
   if (state.view === 'fav') return state.items.filter(i => i.meta.fav);
